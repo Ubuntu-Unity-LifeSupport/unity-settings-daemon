@@ -531,7 +531,11 @@ gvc_mixer_stream_get_port (GvcMixerStream *stream)
                 }
         }
 
-        g_assert_not_reached ();
+        /* With PipeWire the active port may be missing from the port list
+         * (e.g. a Bluetooth headset node switching between A2DP and HFP),
+         * so this is not a programming error: let callers handle NULL. */
+        g_debug ("Active port '%s' not found in the port list of stream %u",
+                 stream->priv->port, stream->priv->id);
 
         return NULL;
 }
