@@ -481,6 +481,50 @@ test_startup_volume_waits_for_state (void)
 }
 
 static void
+set_logind_active (GsdAutomountManager *manager, gboolean active)
+{
+        GVariantBuilder b;
+        GVariant *changed;
+
+        g_variant_builder_init (&b, G_VARIANT_TYPE ("a{sv}"));
+        g_variant_builder_add (&b, "{sv}", "Active", g_variant_new_boolean (active));
+        changed = g_variant_ref_sink (g_variant_builder_end (&b));
+        login_session_properties_changed (NULL, changed, NULL, manager);
+        g_variant_unref (changed);
+}
+
+/* a volume present at start-up is mounted only once the session is
+ * active, once, as at start-up */
+static void
+test_startup_volume_waits_for_active (void)
+{
+        GsdAutomountManager *manager = manager_new ();
+        FakeMonitor *monitor = g_object_new (fake_monitor_get_type (), NULL);
+        FakeVolume *volume = fake_volume_new (TRUE);
+
+        monitor->volumes = g_list_append (NULL, g_object_ref (volume));
+        manager->priv->volume_monitor = G_VOLUME_MONITOR (monitor);
+        set_known_unlocked (manager);
+        manager->priv->session_is_active = FALSE;
+
+        automount_all_volumes (manager);
+        run_pending ();
+        g_assert_cmpuint (volume->mounts, ==, 0);
+
+        set_logind_active (manager, TRUE);
+        run_pending ();
+        g_assert_cmpuint (volume->mounts, ==, 1);
+        g_assert_false (volume->last_had_op);
+
+        set_logind_active (manager, TRUE);
+        run_pending ();
+        g_assert_cmpuint (volume->mounts, ==, 1);
+
+        g_object_unref (volume);
+        manager_free (manager);
+}
+
+static void
 test_queue_drains_each_volume_once (void)
 {
         GsdAutomountManager *manager = manager_new ();
@@ -1102,6 +1146,7 @@ main (int argc, char **argv)
         g_test_add_func ("/automount/predicate/watchers-not-reported", test_predicate_watchers_not_reported);
         g_test_add_func ("/automount/predicate/present-unknown", test_predicate_present_unknown);
         g_test_add_func ("/automount/startup/waits-for-state", test_startup_volume_waits_for_state);
+        g_test_add_func ("/automount/startup/waits-for-active", test_startup_volume_waits_for_active);
         g_test_add_func ("/automount/queue/drains-each-once", test_queue_drains_each_volume_once);
         g_test_add_func ("/automount/session/logind-active-false", test_session_logind_active_false);
         g_test_add_func ("/automount/session/logind-active-invalidated", test_session_logind_active_invalidated);
