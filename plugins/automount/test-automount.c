@@ -809,6 +809,8 @@ test_prompt_withdrawn_when_provider_appears (void)
         OpWatch w = { 0 };
         FakeVolume *volume;
         gboolean done = FALSE;
+        gpointer cancellable;
+        guint timeout;
 
         g_test_dbus_up (bus);
         connection = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, NULL);
@@ -825,12 +827,16 @@ test_prompt_withdrawn_when_provider_appears (void)
         g_assert_cmpint (w.last_result, ==, G_MOUNT_OPERATION_ABORTED);
 
         /* let the superseded proxy call finish before the manager goes */
+        cancellable = manager->priv->us_cancellable;
+        g_object_add_weak_pointer (G_OBJECT (cancellable), &cancellable);
         g_cancellable_cancel (manager->priv->us_cancellable);
-        g_timeout_add (200, set_flag, &done);
-        while (!done)
-                g_main_context_iteration (NULL, TRUE);
-        clear_provider_proxy (manager, &manager->priv->us_proxy);
         g_clear_object (&manager->priv->us_cancellable);
+        timeout = g_timeout_add_seconds (10, set_flag, &done);
+        while (cancellable != NULL && !done)
+                g_main_context_iteration (NULL, TRUE);
+        g_assert_null (cancellable);
+        g_source_remove (timeout);
+        clear_provider_proxy (manager, &manager->priv->us_proxy);
 
         end_held_mount (manager, volume);
         g_object_unref (connection);
