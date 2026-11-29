@@ -3317,9 +3317,9 @@ gsd_power_manager_start (GsdPowerManager *manager,
                 g_debug ("No systemd (logind) support, disabling plugin");
                 return FALSE;
         }
-        g_signal_connect (manager->priv->logind_proxy, "g-signal",
-                          G_CALLBACK (logind_proxy_signal_cb),
-                          manager);
+        g_signal_connect_object (manager->priv->logind_proxy, "g-signal",
+                                 G_CALLBACK (logind_proxy_signal_cb),
+                                 manager, 0);
         /* Set up a delay inhibitor to be informed about suspend attempts */
         inhibit_suspend (manager);
 
@@ -3498,6 +3498,8 @@ gsd_power_manager_stop (GsdPowerManager *manager)
         manager->priv->inhibit_lid_switch_taken = FALSE;
         manager->priv->inhibit_suspend_taken = FALSE;
 
+        if (manager->priv->logind_proxy != NULL)
+                g_signal_handlers_disconnect_by_data (manager->priv->logind_proxy, manager);
         g_clear_object (&manager->priv->logind_proxy);
 
         if (manager->priv->rr_screen) {
