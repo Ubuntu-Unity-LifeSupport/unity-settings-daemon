@@ -453,7 +453,7 @@ test_muffin_remove_own_watch (void)
         client_free (client);
 }
 
-/* (f) the Mutter interface works as before */
+/* (f) a client's own watch through the Mutter interface */
 static void
 test_mutter_unchanged (void)
 {

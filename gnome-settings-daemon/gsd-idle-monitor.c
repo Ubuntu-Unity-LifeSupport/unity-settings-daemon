@@ -701,8 +701,8 @@ handle_get_idletime (MetaDBusIdleMonitor   *skeleton,
 static GDBusObjectManagerServer *mutter_manager;
 static GDBusObjectManagerServer *muffin_manager;
 
-/* watches added through the Muffin interface: watch id -> DBusWatch */
-static GHashTable *muffin_watches;
+/* watches added over D-Bus: watch id -> DBusWatch */
+static GHashTable *dbus_watches;
 
 typedef struct {
   GDBusInterfaceSkeleton *skeleton;
@@ -718,9 +718,9 @@ destroy_dbus_watch (gpointer data)
 {
   DBusWatch *watch = data;
 
-  if (watch->muffin &&
-      g_hash_table_lookup (muffin_watches, GUINT_TO_POINTER (watch->watch_id)) == watch)
-    g_hash_table_remove (muffin_watches, GUINT_TO_POINTER (watch->watch_id));
+  if (dbus_watches != NULL &&
+      g_hash_table_lookup (dbus_watches, GUINT_TO_POINTER (watch->watch_id)) == watch)
+    g_hash_table_remove (dbus_watches, GUINT_TO_POINTER (watch->watch_id));
 
   g_object_unref (watch->skeleton);
   g_object_unref (watch->monitor);
@@ -786,18 +786,26 @@ make_dbus_watch (GDBusInterfaceSkeleton *skeleton,
 guint
 _idle_monitor_muffin_watch_count (void)
 {
-  return muffin_watches != NULL ? g_hash_table_size (muffin_watches) : 0;
+  GHashTableIter iter;
+  DBusWatch *watch;
+  guint n = 0;
+
+  if (dbus_watches == NULL)
+    return 0;
+
+  g_hash_table_iter_init (&iter, dbus_watches);
+  while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &watch))
+    if (watch->muffin)
+      n++;
+  return n;
 }
 
 static void
-register_muffin_watch (DBusWatch *watch)
+register_dbus_watch (DBusWatch *watch)
 {
-  if (!watch->muffin)
-    return;
-
-  if (muffin_watches == NULL)
-    muffin_watches = g_hash_table_new (NULL, NULL);
-  g_hash_table_insert (muffin_watches, GUINT_TO_POINTER (watch->watch_id), watch);
+  if (dbus_watches == NULL)
+    dbus_watches = g_hash_table_new (NULL, NULL);
+  g_hash_table_insert (dbus_watches, GUINT_TO_POINTER (watch->watch_id), watch);
 }
 
 static guint
@@ -812,7 +820,7 @@ add_dbus_idle_watch (GDBusInterfaceSkeleton *skeleton,
   watch = make_dbus_watch (skeleton, invocation, monitor, muffin);
   watch->watch_id = gsd_idle_monitor_add_idle_watch (monitor, interval,
                                                       dbus_idle_callback, watch, destroy_dbus_watch);
-  register_muffin_watch (watch);
+  register_dbus_watch (watch);
 
   return watch->watch_id;
 }
@@ -829,7 +837,7 @@ add_dbus_user_active_watch (GDBusInterfaceSkeleton *skeleton,
   watch->watch_id = gsd_idle_monitor_add_user_active_watch (monitor,
                                                              dbus_idle_callback, watch,
                                                              destroy_dbus_watch);
-  register_muffin_watch (watch);
+  register_dbus_watch (watch);
 
   return watch->watch_id;
 }
@@ -869,7 +877,16 @@ handle_remove_watch (MetaDBusIdleMonitor   *skeleton,
                      guint                  id,
                      GsdIdleMonitor       *monitor)
 {
-  gsd_idle_monitor_remove_watch (monitor, id);
+  DBusWatch *watch = NULL;
+
+  if (dbus_watches != NULL)
+    watch = g_hash_table_lookup (dbus_watches, GUINT_TO_POINTER (id));
+
+  if (watch != NULL &&
+      !watch->muffin &&
+      watch->monitor == monitor &&
+      g_strcmp0 (watch->dbus_name, g_dbus_method_invocation_get_sender (invocation)) == 0)
+    gsd_idle_monitor_remove_watch (monitor, id);
   meta_dbus_idle_monitor_complete_remove_watch (skeleton, invocation);
 
   return TRUE;
@@ -929,10 +946,11 @@ muffin_handle_remove_watch (MuffinDBusIdleMonitor *skeleton,
 {
   DBusWatch *watch = NULL;
 
-  if (muffin_watches != NULL)
-    watch = g_hash_table_lookup (muffin_watches, GUINT_TO_POINTER (id));
+  if (dbus_watches != NULL)
+    watch = g_hash_table_lookup (dbus_watches, GUINT_TO_POINTER (id));
 
   if (watch != NULL &&
+      watch->muffin &&
       watch->monitor == monitor &&
       g_strcmp0 (watch->dbus_name, g_dbus_method_invocation_get_sender (invocation)) == 0)
     gsd_idle_monitor_remove_watch (monitor, id);
@@ -1107,16 +1125,17 @@ on_muffin_name_lost (GDBusConnection *connection,
 
   g_debug ("Lost or failed to acquire name %s\n", name);
 
-  if (muffin_watches == NULL)
+  if (dbus_watches == NULL)
     return;
 
   /* removing a watch takes it out of the table */
-  watches = g_hash_table_get_values (muffin_watches);
+  watches = g_hash_table_get_values (dbus_watches);
   for (l = watches; l != NULL; l = l->next)
     {
       DBusWatch *watch = l->data;
 
-      gsd_idle_monitor_remove_watch (watch->monitor, watch->watch_id);
+      if (watch->muffin)
+        gsd_idle_monitor_remove_watch (watch->monitor, watch->watch_id);
     }
   g_list_free (watches);
 }
