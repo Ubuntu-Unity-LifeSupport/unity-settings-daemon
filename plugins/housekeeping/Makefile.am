@@ -58,6 +58,23 @@ usd_test_housekeeping_LDADD =					\
 	$(SETTINGS_DAEMON_LIBS)					\
 	$(SETTINGS_PLUGIN_LIBS)
 
+check_PROGRAMS = test-housekeeping-dbus
+
+test_housekeeping_dbus_SOURCES =	\
+	test-housekeeping-dbus.c	\
+	gsd-housekeeping-manager.h	\
+	$(COMMON_FILES)
+
+test_housekeeping_dbus_CPPFLAGS = $(usd_test_housekeeping_CPPFLAGS)
+test_housekeeping_dbus_CFLAGS = $(usd_test_housekeeping_CFLAGS)
+test_housekeeping_dbus_LDADD = $(usd_test_housekeeping_LDADD)
+
+AM_TESTS_ENVIRONMENT = \
+	GSETTINGS_BACKEND=memory; export GSETTINGS_BACKEND; \
+	G_DEBUG=gc-friendly; export G_DEBUG;
+
+TESTS = $(check_PROGRAMS)
+
 plugin_LTLIBRARIES = libhousekeeping.la
 
 libhousekeeping_la_SOURCES =		\
