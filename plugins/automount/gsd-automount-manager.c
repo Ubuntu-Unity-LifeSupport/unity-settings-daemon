@@ -43,7 +43,6 @@ struct GsdAutomountManagerPrivate
 	GVolumeMonitor *volume_monitor;
 	unsigned int automount_idle_id;
 
-        GDBusProxy *session;
         gboolean session_is_active;
         /* autorun_allowed() as last seen by update_allowed() */
         gboolean was_allowed;
@@ -469,71 +468,6 @@ mount_added_callback (GVolumeMonitor *monitor,
 }
 
 
-static void
-session_state_changed (GDBusProxy      *session,
-                       GVariant        *changed,
-                       char           **invalidated,
-                       GsdAutomountManager *manager)
-{
-        GsdAutomountManagerPrivate *p = manager->priv;
-
-        GVariant *v;
-
-        v = g_variant_lookup_value (changed, "SessionIsActive", G_VARIANT_TYPE_BOOLEAN);
-
-        if (v) {
-                gboolean active;
-
-                active = g_variant_get_boolean (v);
-                g_debug ("Received session is active change: now %s", active ? "active" : "inactive");
-                /* when doing the fast-user-switch into a new account,
-                 * ensure the new account is undimmed and with the backlight on */
-                if (active)
-                        p->session_is_active = TRUE;
-                else
-                        p->session_is_active = FALSE;
-
-                g_variant_unref (v);
-
-        }
-
-        if (!p->session_is_active) {
-                if (p->volume_queue != NULL) {
-                        g_list_free_full (p->volume_queue, g_object_unref);
-                        p->volume_queue = NULL;
-                }
-        }
-
-        update_allowed (manager);
-}
-
-static gboolean
-is_session_active (GsdAutomountManager *manager)
-{
-        GVariant *variant;
-        gboolean is_session_active = FALSE;
-
-        variant = g_dbus_proxy_get_cached_property (manager->priv->session,
-                                                    "SessionIsActive");
-        if (variant) {
-                is_session_active = g_variant_get_boolean (variant);
-                g_variant_unref (variant);
-        }
-
-        return is_session_active;
-}
-
-
-static void
-do_initialize_session (GsdAutomountManager *manager)
-{
-        manager->priv->session = G_DBUS_PROXY (gnome_settings_bus_get_session_proxy ());
-        g_signal_connect (manager->priv->session, "g-properties-changed",
-                          G_CALLBACK (session_state_changed),
-                          manager);
-        manager->priv->session_is_active = is_session_active (manager);
-}
-
 #define SCREENSAVER_NAME "org.gnome.ScreenSaver"
 
 /* An asynchronous call to a lock provider. The callback checks the
@@ -937,6 +871,7 @@ login_session_properties_changed (GDBusProxy          *proxy,
                                   GsdAutomountManager *manager)
 {
         GVariant *v;
+        gboolean drain = FALSE;
 
         v = g_variant_lookup_value (changed, "LockedHint", G_VARIANT_TYPE_BOOLEAN);
         if (v != NULL) {
@@ -944,12 +879,29 @@ login_session_properties_changed (GDBusProxy          *proxy,
                 manager->priv->locked_hint_known = TRUE;
                 g_variant_unref (v);
                 g_debug ("logind LockedHint changed to %d", manager->priv->locked_hint);
-                lock_state_changed (manager);
+                drain = TRUE;
         } else if (invalidated != NULL && g_strv_contains ((const char * const *) invalidated, "LockedHint")) {
                 manager->priv->locked_hint_known = FALSE;
                 g_debug ("logind LockedHint invalidated");
-                update_allowed (manager);
         }
+
+        v = g_variant_lookup_value (changed, "Active", G_VARIANT_TYPE_BOOLEAN);
+        if (v != NULL) {
+                manager->priv->session_is_active = g_variant_get_boolean (v);
+                g_variant_unref (v);
+                g_debug ("logind Active changed to %d", manager->priv->session_is_active);
+                if (!manager->priv->session_is_active)
+                        clear_volume_queue (manager);
+        } else if (invalidated != NULL && g_strv_contains ((const char * const *) invalidated, "Active")) {
+                manager->priv->session_is_active = FALSE;
+                g_debug ("logind Active invalidated");
+                clear_volume_queue (manager);
+        }
+
+        if (drain)
+                lock_state_changed (manager);
+        else
+                update_allowed (manager);
 }
 
 static void
@@ -975,6 +927,12 @@ login_session_proxy_ready_cb (GObject      *source,
         manager->priv->login_session = proxy;
         g_signal_connect (proxy, "g-properties-changed",
                           G_CALLBACK (login_session_properties_changed), manager);
+
+        v = g_dbus_proxy_get_cached_property (proxy, "Active");
+        if (v != NULL) {
+                manager->priv->session_is_active = g_variant_get_boolean (v);
+                g_variant_unref (v);
+        }
 
         v = g_dbus_proxy_get_cached_property (proxy, "LockedHint");
         if (v == NULL) {
@@ -1133,7 +1091,6 @@ do_initialize_logind (GsdAutomountManager *manager)
 static void
 setup_automounter (GsdAutomountManager *manager)
 {
-        do_initialize_session (manager);
         do_initialize_logind (manager);
         do_initialize_screensaver (manager);
         do_initialize_lockscreen (manager);
@@ -1206,7 +1163,6 @@ gsd_automount_manager_stop (GsdAutomountManager *manager)
                 p->startup_queue = NULL;
         }
 
-        g_clear_object (&p->session);
         g_clear_object (&p->volume_monitor);
         g_clear_object (&p->settings);
         g_clear_object (&p->ss_proxy);

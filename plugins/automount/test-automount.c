@@ -761,9 +761,9 @@ test_prompt_withdrawn_when_inactive (void)
 
         held_ask_password (volume);
         g_variant_builder_init (&b, G_VARIANT_TYPE ("a{sv}"));
-        g_variant_builder_add (&b, "{sv}", "SessionIsActive", g_variant_new_boolean (FALSE));
+        g_variant_builder_add (&b, "{sv}", "Active", g_variant_new_boolean (FALSE));
         changed = g_variant_ref_sink (g_variant_builder_end (&b));
-        session_state_changed (NULL, changed, NULL, manager);
+        login_session_properties_changed (NULL, changed, NULL, manager);
         g_variant_unref (changed);
 
         g_assert_cmpuint (w.aborted, ==, 1);
@@ -932,9 +932,9 @@ test_transition_inactive_closes_dialogs (void)
         GVariant *changed;
 
         g_variant_builder_init (&b, G_VARIANT_TYPE ("a{sv}"));
-        g_variant_builder_add (&b, "{sv}", "SessionIsActive", g_variant_new_boolean (FALSE));
+        g_variant_builder_add (&b, "{sv}", "Active", g_variant_new_boolean (FALSE));
         changed = g_variant_ref_sink (g_variant_builder_end (&b));
-        session_state_changed (NULL, changed, NULL, manager);
+        login_session_properties_changed (NULL, changed, NULL, manager);
         g_variant_unref (changed);
 
         g_assert_cmpuint (close_dialogs_calls, ==, calls + 1);
