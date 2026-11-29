@@ -113,6 +113,8 @@ struct GsdXrandrManagerPrivate {
         guint            name_id;
         GDBusConnection *connection;
         GCancellable    *bus_cancellable;
+        guint            registration_ids[1];
+        guint            n_registrations;
 
         /* fn-F7 status */
         int             current_fn_f7_config;             /* -1 if no configs */
@@ -2466,8 +2468,19 @@ gsd_xrandr_manager_stop (GsdXrandrManager *manager)
                 manager->priv->upower_client = NULL;
         }
 
-        if (manager->priv->name_id != 0)
+        if (manager->priv->name_id != 0) {
                 g_bus_unown_name (manager->priv->name_id);
+                manager->priv->name_id = 0;
+        }
+
+        if (manager->priv->connection != NULL) {
+                guint i;
+
+                for (i = 0; i < manager->priv->n_registrations; i++)
+                        g_dbus_connection_unregister_object (manager->priv->connection,
+                                                             manager->priv->registration_ids[i]);
+        }
+        manager->priv->n_registrations = 0;
 
         if (manager->priv->introspection_data) {
                 g_dbus_node_info_unref (manager->priv->introspection_data);
@@ -2486,7 +2499,8 @@ gsd_xrandr_manager_stop (GsdXrandrManager *manager)
         }
 #endif /* HAVE_WACOM */
 
-        g_free (manager->priv->main_touchscreen_name);
+        g_clear_pointer (&manager->priv->main_touchscreen_name, g_free);
+        manager->priv->main_touchscreen_id = -1;
 
         log_open ();
         log_msg ("STOPPING XRANDR PLUGIN\n------------------------------------------------------------\n");
@@ -2592,6 +2606,14 @@ handle_method_call (GDBusConnection       *connection,
 
         g_debug ("Handling method call %s.%s", interface_name, method_name);
 
+        if (!manager->priv->running) {
+                g_dbus_method_invocation_return_error_literal (invocation,
+                                                               G_DBUS_ERROR,
+                                                               G_DBUS_ERROR_FAILED,
+                                                               "The xrandr plugin is not running");
+                return;
+        }
+
         if (g_strcmp0 (interface_name, "org.gnome.SettingsDaemon.XRANDR_2") == 0)
                 handle_method_call_xrandr_2 (manager, method_name, parameters, invocation);
         else
@@ -2616,29 +2638,29 @@ on_bus_gotten (GObject             *source_object,
         GDBusInterfaceInfo **infos;
         int i;
 
-        if (manager->priv->bus_cancellable == NULL ||
-            g_cancellable_is_cancelled (manager->priv->bus_cancellable)) {
-                g_warning ("Operation has been cancelled, so not retrieving session bus");
-                return;
-        }
-
         connection = g_bus_get_finish (res, &error);
         if (connection == NULL) {
-                g_warning ("Could not get session bus: %s", error->message);
+                if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+                        g_warning ("Could not get session bus: %s", error->message);
                 g_error_free (error);
                 return;
         }
         manager->priv->connection = connection;
 
         infos = manager->priv->introspection_data->interfaces;
-        for (i = 0; infos[i] != NULL; i++) {
-                g_dbus_connection_register_object (connection,
-                                                   GSD_XRANDR_DBUS_PATH,
-                                                   infos[i],
-                                                   &interface_vtable,
-                                                   manager,
-                                                   NULL,
-                                                   NULL);
+        for (i = 0; infos[i] != NULL &&
+                    manager->priv->n_registrations < G_N_ELEMENTS (manager->priv->registration_ids); i++) {
+                guint id;
+
+                id = g_dbus_connection_register_object (connection,
+                                                        GSD_XRANDR_DBUS_PATH,
+                                                        infos[i],
+                                                        &interface_vtable,
+                                                        manager,
+                                                        NULL,
+                                                        NULL);
+                if (id != 0)
+                        manager->priv->registration_ids[manager->priv->n_registrations++] = id;
         }
 
         manager->priv->name_id = g_bus_own_name_on_connection (connection,
@@ -2654,6 +2676,10 @@ static void
 register_manager_dbus (GsdXrandrManager *manager)
 {
         manager->priv->introspection_data = g_dbus_node_info_new_for_xml (introspection_xml, NULL);
+        if (manager->priv->bus_cancellable != NULL) {
+                g_cancellable_cancel (manager->priv->bus_cancellable);
+                g_object_unref (manager->priv->bus_cancellable);
+        }
         manager->priv->bus_cancellable = g_cancellable_new ();
         g_assert (manager->priv->introspection_data != NULL);
 
