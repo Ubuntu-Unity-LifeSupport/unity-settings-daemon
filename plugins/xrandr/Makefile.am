@@ -59,6 +59,22 @@ usd_test_xrandr_LDADD =						\
 	$(SETTINGS_PLUGIN_LIBS)			\
 	$(XRANDR_LIBS)
 
+check_PROGRAMS = test-xrandr-dbus
+
+test_xrandr_dbus_SOURCES =		\
+	test-xrandr-dbus.c		\
+	gsd-xrandr-manager.h
+
+test_xrandr_dbus_CPPFLAGS = $(libxrandr_la_CPPFLAGS)
+test_xrandr_dbus_CFLAGS = $(libxrandr_la_CFLAGS)
+test_xrandr_dbus_LDADD = $(libxrandr_la_LIBADD)
+
+AM_TESTS_ENVIRONMENT = \
+	GSETTINGS_BACKEND=memory; export GSETTINGS_BACKEND; \
+	G_DEBUG=gc-friendly; export G_DEBUG;
+
+TESTS = $(check_PROGRAMS)
+
 plugin_LTLIBRARIES = \
 	libxrandr.la
 
