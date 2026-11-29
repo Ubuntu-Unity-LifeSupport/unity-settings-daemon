@@ -571,8 +571,9 @@ empty_trash_callback (NotifyNotification *n,
 static void
 on_notification_closed (NotifyNotification *n)
 {
-        g_object_unref (notification);
-        notification = NULL;
+        g_object_unref (n);
+        if (notification == n)
+                notification = NULL;
 }
 
 static gboolean
@@ -1075,13 +1076,15 @@ gsd_ldsm_clean (void)
                 g_hash_table_destroy (ldsm_notified_hash);
         ldsm_notified_hash = NULL;
 
-        if (ldsm_monitor)
+        if (ldsm_monitor) {
+                g_signal_handlers_disconnect_by_func (ldsm_monitor, ldsm_mounts_changed, NULL);
                 g_object_unref (ldsm_monitor);
+        }
         ldsm_monitor = NULL;
 
-        if (settings != NULL) {
-                g_object_unref (settings);
-        }
+        if (settings != NULL)
+                g_signal_handlers_disconnect_by_func (settings, gsd_ldsm_update_config, NULL);
+        g_clear_object (&settings);
 
         g_clear_object (&privacy_settings);
 
@@ -1097,7 +1100,7 @@ gsd_ldsm_clean (void)
 
         if (ignore_paths) {
                 g_slist_foreach (ignore_paths, (GFunc) g_free, NULL);
-                g_slist_free (ignore_paths);
+                g_clear_pointer (&ignore_paths, g_slist_free);
         }
 }
 

@@ -56,12 +56,15 @@ struct GsdHousekeepingManagerPrivate {
         GDBusNodeInfo   *introspection_data;
         GDBusConnection *connection;
         GCancellable    *bus_cancellable;
+        guint            registration_ids[1];
+        guint            n_registrations;
 };
 
 #define GSD_HOUSEKEEPING_MANAGER_GET_PRIVATE(o) (G_TYPE_INSTANCE_GET_PRIVATE ((o), GSD_TYPE_HOUSEKEEPING_MANAGER, GsdHousekeepingManagerPrivate))
 
 static void     gsd_housekeeping_manager_class_init  (GsdHousekeepingManagerClass *klass);
 static void     gsd_housekeeping_manager_init        (GsdHousekeepingManager      *housekeeping_manager);
+static void     gsd_housekeeping_manager_finalize    (GObject                     *object);
 
 G_DEFINE_TYPE (GsdHousekeepingManager, gsd_housekeeping_manager, G_TYPE_OBJECT)
 
@@ -334,29 +337,29 @@ on_bus_gotten (GObject                *source_object,
         GDBusInterfaceInfo **infos;
         int i;
 
-        if (manager->priv->bus_cancellable == NULL ||
-            g_cancellable_is_cancelled (manager->priv->bus_cancellable)) {
-                g_warning ("Operation has been cancelled, so not retrieving session bus");
-                return;
-        }
-
         connection = g_bus_get_finish (res, &error);
         if (connection == NULL) {
-                g_warning ("Could not get session bus: %s", error->message);
+                if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+                        g_warning ("Could not get session bus: %s", error->message);
                 g_error_free (error);
                 return;
         }
         manager->priv->connection = connection;
 
         infos = manager->priv->introspection_data->interfaces;
-        for (i = 0; infos[i] != NULL; i++) {
-                g_dbus_connection_register_object (connection,
-                                                   GSD_HOUSEKEEPING_DBUS_PATH,
-                                                   infos[i],
-                                                   &interface_vtable,
-                                                   manager,
-                                                   NULL,
-                                                   NULL);
+        for (i = 0; infos[i] != NULL &&
+                    manager->priv->n_registrations < G_N_ELEMENTS (manager->priv->registration_ids); i++) {
+                guint id;
+
+                id = g_dbus_connection_register_object (connection,
+                                                        GSD_HOUSEKEEPING_DBUS_PATH,
+                                                        infos[i],
+                                                        &interface_vtable,
+                                                        manager,
+                                                        NULL,
+                                                        NULL);
+                if (id != 0)
+                        manager->priv->registration_ids[manager->priv->n_registrations++] = id;
         }
 }
 
@@ -417,22 +420,6 @@ gsd_housekeeping_manager_stop (GsdHousekeepingManager *manager)
 
         g_debug ("Stopping housekeeping manager");
 
-        if (manager->priv->bus_cancellable != NULL) {
-                g_cancellable_cancel (manager->priv->bus_cancellable);
-                g_object_unref (manager->priv->bus_cancellable);
-                manager->priv->bus_cancellable = NULL;
-        }
-
-        if (manager->priv->introspection_data) {
-                g_dbus_node_info_unref (manager->priv->introspection_data);
-                manager->priv->introspection_data = NULL;
-        }
-
-        if (manager->priv->connection != NULL) {
-                g_object_unref (manager->priv->connection);
-                manager->priv->connection = NULL;
-        }
-
         if (p->short_term_cb) {
                 g_source_remove (p->short_term_cb);
                 p->short_term_cb = 0;
@@ -459,6 +446,10 @@ gsd_housekeeping_manager_stop (GsdHousekeepingManager *manager)
 static void
 gsd_housekeeping_manager_class_init (GsdHousekeepingManagerClass *klass)
 {
+        GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+        object_class->finalize = gsd_housekeeping_manager_finalize;
+
         g_type_class_add_private (klass, sizeof (GsdHousekeepingManagerPrivate));
 }
 
@@ -466,6 +457,30 @@ static void
 gsd_housekeeping_manager_init (GsdHousekeepingManager *manager)
 {
         manager->priv = GSD_HOUSEKEEPING_MANAGER_GET_PRIVATE (manager);
+}
+
+static void
+gsd_housekeeping_manager_finalize (GObject *object)
+{
+        GsdHousekeepingManager *manager = GSD_HOUSEKEEPING_MANAGER (object);
+
+        if (manager->priv->bus_cancellable != NULL)
+                g_cancellable_cancel (manager->priv->bus_cancellable);
+
+        if (manager->priv->connection != NULL) {
+                guint i;
+
+                for (i = 0; i < manager->priv->n_registrations; i++)
+                        g_dbus_connection_unregister_object (manager->priv->connection,
+                                                             manager->priv->registration_ids[i]);
+        }
+        manager->priv->n_registrations = 0;
+
+        g_clear_object (&manager->priv->bus_cancellable);
+        g_clear_pointer (&manager->priv->introspection_data, g_dbus_node_info_unref);
+        g_clear_object (&manager->priv->connection);
+
+        G_OBJECT_CLASS (gsd_housekeeping_manager_parent_class)->finalize (object);
 }
 
 GsdHousekeepingManager *
