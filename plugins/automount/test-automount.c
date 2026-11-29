@@ -517,6 +517,48 @@ test_queue_drains_each_volume_once (void)
         manager_free (manager);
 }
 
+/* --- session activity from logind ------------------------------------------ */
+
+static void
+test_session_logind_active_false (void)
+{
+        GsdAutomountManager *manager = manager_new ();
+        GVariantBuilder b;
+        GVariant *changed;
+
+        manager->priv->session_is_active = TRUE;
+        set_known_unlocked (manager);
+        g_assert_true (autorun_allowed (manager));
+
+        g_variant_builder_init (&b, G_VARIANT_TYPE ("a{sv}"));
+        g_variant_builder_add (&b, "{sv}", "Active", g_variant_new_boolean (FALSE));
+        changed = g_variant_ref_sink (g_variant_builder_end (&b));
+        login_session_properties_changed (NULL, changed, NULL, manager);
+        g_variant_unref (changed);
+
+        g_assert_false (autorun_allowed (manager));
+        manager_free (manager);
+}
+
+static void
+test_session_logind_active_invalidated (void)
+{
+        GsdAutomountManager *manager = manager_new ();
+        const char *invalidated[] = { "Active", NULL };
+        GVariant *changed;
+
+        manager->priv->session_is_active = TRUE;
+        set_known_unlocked (manager);
+        g_assert_true (autorun_allowed (manager));
+
+        changed = g_variant_ref_sink (g_variant_new_array (G_VARIANT_TYPE ("{sv}"), NULL, 0));
+        login_session_properties_changed (NULL, changed, (char **) invalidated, manager);
+        g_variant_unref (changed);
+
+        g_assert_false (autorun_allowed (manager));
+        manager_free (manager);
+}
+
 /* --- autorun gate ----------------------------------------------------------- */
 
 static void
@@ -1060,6 +1102,8 @@ main (int argc, char **argv)
         g_test_add_func ("/automount/predicate/present-unknown", test_predicate_present_unknown);
         g_test_add_func ("/automount/startup/waits-for-state", test_startup_volume_waits_for_state);
         g_test_add_func ("/automount/queue/drains-each-once", test_queue_drains_each_volume_once);
+        g_test_add_func ("/automount/session/logind-active-false", test_session_logind_active_false);
+        g_test_add_func ("/automount/session/logind-active-invalidated", test_session_logind_active_invalidated);
         g_test_add_func ("/automount/autorun/mount-added-locked", test_autorun_mount_added_while_locked);
         g_test_add_func ("/automount/autorun/mount-added-unknown", test_autorun_mount_added_lock_state_unknown);
         g_test_add_func ("/automount/autorun/mount-added-unlocked", test_autorun_mount_added_unlocked);
