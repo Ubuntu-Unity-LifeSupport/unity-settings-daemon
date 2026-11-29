@@ -138,6 +138,7 @@ struct GsdScreensaverProxyManagerPrivate
         GDBusNodeInfo           *introspection_data;
         GDBusNodeInfo           *introspection_data2;
         guint                    name_id;
+        guint                    registration_ids[2];
 
         GHashTable              *watch_ht;  /* key = sender, value = name watch id */
         GHashTable              *cookie_ht; /* key = cookie, value = sender */
@@ -218,6 +219,8 @@ handle_method_call (GDBusConnection       *connection,
                                                              app_id, 0, reason, GSM_INHIBITOR_FLAG_IDLE),
                                               G_DBUS_CALL_FLAGS_NONE,
                                               -1, NULL, &error);
+                if (ret == NULL)
+                        goto out;
                 g_variant_get (ret, "(u)", &cookie);
                 g_hash_table_insert (manager->priv->cookie_ht,
                                      GUINT_TO_POINTER (cookie),
@@ -240,11 +243,13 @@ handle_method_call (GDBusConnection       *connection,
                 guint cookie;
 
                 g_variant_get (parameters, "(u)", &cookie);
-                g_dbus_proxy_call_sync (G_DBUS_PROXY (manager->priv->session),
-                                        "Uninhibit",
-                                        parameters,
-                                        G_DBUS_CALL_FLAGS_NONE,
-                                        -1, NULL, NULL);
+                ret = g_dbus_proxy_call_sync (G_DBUS_PROXY (manager->priv->session),
+                                              "Uninhibit",
+                                              parameters,
+                                              G_DBUS_CALL_FLAGS_NONE,
+                                              -1, NULL, &error);
+                if (ret == NULL)
+                        goto out;
                 g_debug ("Removing cookie %u from the list for %s", cookie, sender);
                 g_hash_table_remove (manager->priv->cookie_ht, GUINT_TO_POINTER (cookie));
         } else if (g_strcmp0 (method_name, "Lock") == 0 ||
@@ -275,6 +280,7 @@ handle_method_call (GDBusConnection       *connection,
                 goto unimplemented;
         }
 
+out:
         if (error != NULL) {
                 g_dbus_method_invocation_return_gerror (invocation, error);
                 g_error_free (error);
@@ -307,35 +313,30 @@ on_bus_gotten (GObject                    *source_object,
         GDBusInterfaceInfo **infos;
         GError *error = NULL;
 
-        if (manager->priv->bus_cancellable == NULL ||
-            g_cancellable_is_cancelled (manager->priv->bus_cancellable)) {
-                g_warning ("Operation has been cancelled, so not retrieving session bus");
-                return;
-        }
-
         connection = g_bus_get_finish (res, &error);
         if (connection == NULL) {
-                g_warning ("Could not get session bus: %s", error->message);
+                if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+                        g_warning ("Could not get session bus: %s", error->message);
                 g_error_free (error);
                 return;
         }
         manager->priv->connection = connection;
         infos = manager->priv->introspection_data->interfaces;
-        g_dbus_connection_register_object (connection,
-                                           GSD_SCREENSAVER_PROXY_DBUS_PATH,
-                                           infos[0],
-                                           &interface_vtable,
-                                           manager,
-                                           NULL,
-                                           NULL);
+        manager->priv->registration_ids[0] = g_dbus_connection_register_object (connection,
+                                                                                GSD_SCREENSAVER_PROXY_DBUS_PATH,
+                                                                                infos[0],
+                                                                                &interface_vtable,
+                                                                                manager,
+                                                                                NULL,
+                                                                                NULL);
         infos = manager->priv->introspection_data2->interfaces;
-        g_dbus_connection_register_object (connection,
-                                           GSD_SCREENSAVER_PROXY_DBUS_PATH2,
-                                           infos[0],
-                                           &interface_vtable,
-                                           manager,
-                                           NULL,
-                                           NULL);
+        manager->priv->registration_ids[1] = g_dbus_connection_register_object (connection,
+                                                                                GSD_SCREENSAVER_PROXY_DBUS_PATH2,
+                                                                                infos[0],
+                                                                                &interface_vtable,
+                                                                                manager,
+                                                                                NULL,
+                                                                                NULL);
 
         manager->priv->name_id = g_bus_own_name_on_connection (manager->priv->connection,
                                                                GSD_SCREENSAVER_PROXY_DBUS_SERVICE,
@@ -423,11 +424,21 @@ gsd_screensaver_proxy_manager_finalize (GObject *object)
 
         gsd_screensaver_proxy_manager_stop (manager);
 
+        if (manager->priv->connection != NULL) {
+                guint i;
+
+                for (i = 0; i < G_N_ELEMENTS (manager->priv->registration_ids); i++)
+                        if (manager->priv->registration_ids[i] != 0)
+                                g_dbus_connection_unregister_object (manager->priv->connection,
+                                                                     manager->priv->registration_ids[i]);
+        }
         if (manager->priv->name_id != 0) {
                 g_bus_unown_name (manager->priv->name_id);
                 manager->priv->name_id = 0;
         }
         g_clear_object (&manager->priv->connection);
+        if (manager->priv->bus_cancellable != NULL)
+                g_cancellable_cancel (manager->priv->bus_cancellable);
         g_clear_object (&manager->priv->bus_cancellable);
         g_clear_pointer (&manager->priv->introspection_data, g_dbus_node_info_unref);
         g_clear_pointer (&manager->priv->introspection_data2, g_dbus_node_info_unref);
