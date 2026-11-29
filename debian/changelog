@@ -1,3 +1,38 @@
+unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity17) resolute; urgency=medium
+
+  * automount: take the session's activity from logind's Active property
+    of the session instead of the session manager's SessionIsActive; the
+    handler left on the shared session manager proxy is gone
+    (UNITY-20261008-021).
+  * automount: mount the volumes present at start-up only while the
+    session is active, and once more when it becomes active
+    (UNITY-20261012-010).
+  * automount: test-automount waits for the superseded Unity proxy call
+    instead of a fixed 200 ms (UNITY-20261013-014).
+  * screensaver-proxy: unregister the objects in finalize; Inhibit and
+    UnInhibit answer with the session manager's error instead of storing
+    an uninitialised cookie (UNITY-20260928-023).
+  * screensaver-proxy: release org.freedesktop.ScreenSaver while the
+    plugin is stopped and take it again on start; stop() also ends the
+    idle inhibitors held for clients (UNITY-20261008-007).
+  * power: disconnect from the logind proxy in stop() (UNITY-20261002-004).
+  * xrandr: unregister the D-Bus object in stop() and answer "not running"
+    while stopped; stop() also clears the touchscreen name and id it
+    releases (UNITY-20261002-007).
+  * idle-monitor: through org.gnome.Mutter.IdleMonitor a client removes
+    only the watches it added there itself, not another client's or the
+    plugins' own (UNITY-20260928-011).
+  * housekeeping: keep the D-Bus registration across stop() and remove it
+    in finalize; gsd_ldsm_clean() clears the settings and the ignored
+    paths it frees, disconnects its settings and mount monitor handlers
+    (a mount while stopped no longer leaves the disk space check off
+    after the next start), and a low disk space notification closed by a
+    stop() drops only its own reference (UNITY-20261002-006).
+  * Tests for these in make check (new programs test-screensaver-proxy-dbus,
+    test-power-stop, test-xrandr-dbus and test-housekeeping-dbus).
+
+ -- Ubuntu Unity Life Support <mihail.rozshko@gmail.com>  Tue, 01 Dec 2026 17:19:11 +0000
+
 unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity16) resolute; urgency=medium
 
   * idle-monitor: in a Unity session, also serve the idle monitors as
