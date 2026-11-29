@@ -225,6 +225,166 @@ test_owned_after_early_stop (void)
         g_object_unref (client);
 }
 
+/* stop() releases org.freedesktop.ScreenSaver, start() takes it again */
+static void
+test_name_released_on_stop (void)
+{
+        GDBusConnection *client = client_new ();
+        GsdScreensaverProxyManager *manager;
+
+        manager = gsd_screensaver_proxy_manager_new ();
+        g_assert_true (gsd_screensaver_proxy_manager_start (manager, NULL));
+        g_assert_true (wait_for_owner (client, SS_NAME, TRUE));
+
+        gsd_screensaver_proxy_manager_stop (manager);
+        spin (200);
+        g_assert_false (name_has_owner (client, SS_NAME));
+
+        g_assert_true (gsd_screensaver_proxy_manager_start (manager, NULL));
+        g_assert_true (wait_for_owner (client, SS_NAME, TRUE));
+
+        g_object_unref (client);
+}
+
+/* A stand-in for org.gnome.SessionManager. It runs in its own thread, with
+ * its own main context and connection, so that the proxy's synchronous
+ * calls from this thread are answered. */
+
+#define FAKE_COOKIE 4242
+
+static const gchar fake_session_xml[] =
+"<node>"
+"  <interface name='org.gnome.SessionManager'>"
+"    <method name='Inhibit'>"
+"      <arg type='s' name='app_id' direction='in'/>"
+"      <arg type='u' name='toplevel_xid' direction='in'/>"
+"      <arg type='s' name='reason' direction='in'/>"
+"      <arg type='u' name='flags' direction='in'/>"
+"      <arg type='u' name='inhibit_cookie' direction='out'/>"
+"    </method>"
+"    <method name='Uninhibit'>"
+"      <arg type='u' name='inhibit_cookie' direction='in'/>"
+"    </method>"
+"  </interface>"
+"</node>";
+
+typedef struct {
+        GMainContext *context;
+        GMainLoop    *loop;
+        gboolean      ready;
+        gint          uninhibits;
+        guint         last_uninhibit;
+        gboolean      uninhibited;
+} FakeSession;
+
+static void
+fake_session_method_call (GDBusConnection       *connection,
+                          const gchar           *sender,
+                          const gchar           *object_path,
+                          const gchar           *interface_name,
+                          const gchar           *method_name,
+                          GVariant              *parameters,
+                          GDBusMethodInvocation *invocation,
+                          gpointer               user_data)
+{
+        FakeSession *fake = user_data;
+
+        if (g_strcmp0 (method_name, "Inhibit") == 0) {
+                g_dbus_method_invocation_return_value (invocation, g_variant_new ("(u)", FAKE_COOKIE));
+        } else if (g_strcmp0 (method_name, "Uninhibit") == 0) {
+                guint cookie;
+
+                g_variant_get (parameters, "(u)", &cookie);
+                g_atomic_int_set ((gint *) &fake->last_uninhibit, cookie);
+                g_atomic_int_inc (&fake->uninhibits);
+                g_dbus_method_invocation_return_value (invocation, NULL);
+                g_atomic_int_set (&fake->uninhibited, TRUE);
+                g_main_context_wakeup (g_main_context_default ());
+        }
+}
+
+static const GDBusInterfaceVTable fake_session_vtable = {
+        fake_session_method_call, NULL, NULL
+};
+
+static gpointer
+fake_session_thread (gpointer data)
+{
+        FakeSession *fake = data;
+        GDBusConnection *connection;
+        GDBusNodeInfo *info;
+        GError *error = NULL;
+        GVariant *reply;
+
+        g_main_context_push_thread_default (fake->context);
+        connection = g_dbus_connection_new_for_address_sync (g_test_dbus_get_bus_address (bus),
+                                                             G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+                                                             G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
+                                                             NULL, NULL, &error);
+        g_assert_no_error (error);
+        info = g_dbus_node_info_new_for_xml (fake_session_xml, &error);
+        g_assert_no_error (error);
+        g_dbus_connection_register_object (connection, "/org/gnome/SessionManager", info->interfaces[0],
+                                           &fake_session_vtable, fake, NULL, &error);
+        g_assert_no_error (error);
+        reply = g_dbus_connection_call_sync (connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                             "org.freedesktop.DBus", "RequestName",
+                                             g_variant_new ("(su)", "org.gnome.SessionManager", 0),
+                                             G_VARIANT_TYPE ("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
+        g_assert_no_error (error);
+        g_variant_unref (reply);
+        g_atomic_int_set (&fake->ready, TRUE);
+        g_main_context_wakeup (g_main_context_default ());
+
+        g_main_loop_run (fake->loop);
+        return NULL;
+}
+
+static FakeSession *
+fake_session_start (void)
+{
+        FakeSession *fake = g_new0 (FakeSession, 1);
+
+        fake->context = g_main_context_new ();
+        fake->loop = g_main_loop_new (fake->context, FALSE);
+        g_thread_unref (g_thread_new ("fake-session", fake_session_thread, fake));
+        g_assert_true (wait_for (&fake->ready, WAIT_MS));
+        return fake;
+}
+
+/* stop() ends the idle inhibitors the proxy took for its clients */
+static void
+test_uninhibit_on_stop (void)
+{
+        GDBusConnection *client = client_new ();
+        GsdScreensaverProxyManager *manager;
+        FakeSession *fake;
+        guint cookie = 0;
+        Call c;
+
+        fake = fake_session_start ();
+        g_assert_true (wait_for_owner (client, "org.gnome.SessionManager", TRUE));
+
+        manager = gsd_screensaver_proxy_manager_new ();
+        g_assert_true (gsd_screensaver_proxy_manager_start (manager, NULL));
+        g_assert_true (wait_for_owner (client, SS_NAME, TRUE));
+
+        call (client, SS_NAME, SS_PATH, SS_IFACE, "Inhibit",
+              g_variant_new ("(ss)", "test", "test"), "(u)", &c);
+        g_assert_no_error (c.error);
+        g_variant_get (c.reply, "(u)", &cookie);
+        g_variant_unref (c.reply);
+        g_assert_cmpuint (cookie, ==, FAKE_COOKIE);
+
+        gsd_screensaver_proxy_manager_stop (manager);
+        g_assert_true (wait_for (&fake->uninhibited, WAIT_MS));
+        spin (200);
+        g_assert_cmpint (g_atomic_int_get (&fake->uninhibits), ==, 1);
+        g_assert_cmpuint (g_atomic_int_get ((gint *) &fake->last_uninhibit), ==, FAKE_COOKIE);
+
+        g_object_unref (client);
+}
+
 typedef struct {
         const char *path;
         void      (*func) (void);
@@ -234,6 +394,8 @@ static const Case cases[] = {
         { "/screensaver-proxy/inhibit-without-session-manager", test_inhibit_without_session_manager },
         { "/screensaver-proxy/unregistered-after-finalize", test_unregistered_after_finalize },
         { "/screensaver-proxy/owned-after-early-stop", test_owned_after_early_stop },
+        { "/screensaver-proxy/name-released-on-stop", test_name_released_on_stop },
+        { "/screensaver-proxy/uninhibit-on-stop", test_uninhibit_on_stop },
 };
 
 static void
