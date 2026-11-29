@@ -86,6 +86,29 @@ usd_test_power_LDADD =					\
 	$(POWER_LIBS)					\
 	$(SETTINGS_PLUGIN_LIBS)
 
+check_PROGRAMS = test-power-stop
+
+test_power_stop_SOURCES =				\
+	gpm-common.c					\
+	gpm-common.h					\
+	gsd-backlight-linux.c				\
+	gsd-backlight-linux.h				\
+	gsd-power-manager.h				\
+	gsm-inhibitor-flag.h				\
+	gsm-presence-flag.h				\
+	gsm-manager-logout-mode.h			\
+	test-power-stop.c
+
+test_power_stop_CFLAGS = $(libpower_la_CFLAGS)
+test_power_stop_CPPFLAGS = $(libpower_la_CPPFLAGS)
+test_power_stop_LDADD = -lm $(libpower_la_LIBADD)
+
+AM_TESTS_ENVIRONMENT = \
+	GSETTINGS_BACKEND=memory; export GSETTINGS_BACKEND; \
+	G_DEBUG=gc-friendly; export G_DEBUG;
+
+TESTS = $(check_PROGRAMS)
+
 EXTRA_DIST = 						\
 	$(plugin_in_files)				\
 	$(gsd_backlight_helper_SOURCES)			\
