@@ -52,6 +52,25 @@ usd_test_screensaver_proxy_LDADD =						\
 	$(SETTINGS_DAEMON_LIBS)			\
 	$(SETTINGS_PLUGIN_LIBS)
 
+check_PROGRAMS = test-screensaver-proxy-dbus
+
+test_screensaver_proxy_dbus_SOURCES =		\
+	test-screensaver-proxy-dbus.c		\
+	gsd-screensaver-proxy-manager.h
+
+test_screensaver_proxy_dbus_CPPFLAGS = $(usd_test_screensaver_proxy_CPPFLAGS)
+test_screensaver_proxy_dbus_CFLAGS = $(usd_test_screensaver_proxy_CFLAGS)
+test_screensaver_proxy_dbus_LDADD =					\
+	$(top_builddir)/gnome-settings-daemon/libgsd.la		\
+	$(top_builddir)/gnome-settings-daemon/libunity-settings-daemon.la	\
+	$(SETTINGS_PLUGIN_LIBS)
+
+AM_TESTS_ENVIRONMENT = \
+	GSETTINGS_BACKEND=memory; export GSETTINGS_BACKEND; \
+	G_DEBUG=gc-friendly; export G_DEBUG;
+
+TESTS = $(check_PROGRAMS)
+
 plugin_in_files = screensaver-proxy.gnome-settings-plugin.in
 
 plugin_DATA = $(plugin_in_files:.gnome-settings-plugin.in=.gnome-settings-plugin)
