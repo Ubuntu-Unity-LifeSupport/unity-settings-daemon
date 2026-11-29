@@ -476,6 +476,53 @@ test_mutter_unchanged (void)
         client_free (client);
 }
 
+/* (i) through the Mutter interface a client removes only its own watches:
+ * not another client's */
+static void
+test_mutter_remove_only_own_watch (void)
+{
+        Client *one = client_new (MUTTER_NAME, MUTTER_CORE);
+        Client *two = client_new (MUTTER_NAME, MUTTER_CORE);
+        guint id_two;
+
+        reset_idle ();
+        id_two = add_idle_watch (two, 600);
+        g_assert_cmpuint (id_two, >, 0);
+
+        g_assert_true (remove_watch (one, id_two));
+        g_assert_true (wait_fired (two, id_two, 3000));
+
+        remove_watch (two, id_two);
+        client_free (one);
+        client_free (two);
+}
+
+static void
+in_process_watch_fired (GsdIdleMonitor *monitor, guint watch_id, gpointer data)
+{
+        *(gboolean *) data = TRUE;
+}
+
+/* (j) nor a watch the daemon's plugins added in process */
+static void
+test_mutter_remove_not_in_process_watch (void)
+{
+        Client *client = client_new (MUTTER_NAME, MUTTER_CORE);
+        GsdIdleMonitor *core = gsd_idle_monitor_get_core ();
+        gboolean fired = FALSE;
+        guint id;
+
+        reset_idle ();
+        id = gsd_idle_monitor_add_idle_watch (core, 600, in_process_watch_fired, &fired, NULL);
+        g_assert_cmpuint (id, >, 0);
+
+        g_assert_true (remove_watch (client, id));
+        g_assert_true (wait_for (&fired, 3000));
+
+        gsd_idle_monitor_remove_watch (core, id);
+        client_free (client);
+}
+
 /* (g) outside a Unity session the Muffin name is not taken */
 static void
 test_no_muffin_outside_unity (void)
@@ -519,6 +566,8 @@ static const Case cases[] = {
         { "/idle-monitor/muffin-watches-go-with-client", test_muffin_watches_go_with_client, "Unity:Unity7:ubuntu" },
 #else
         { "/idle-monitor/mutter-unchanged", test_mutter_unchanged, "Unity:Unity7:ubuntu" },
+        { "/idle-monitor/mutter-remove-only-own-watch", test_mutter_remove_only_own_watch, "Unity:Unity7:ubuntu" },
+        { "/idle-monitor/mutter-remove-not-in-process-watch", test_mutter_remove_not_in_process_watch, "Unity:Unity7:ubuntu" },
         { "/idle-monitor/muffin-core-object", test_muffin_core_object, "Unity:Unity7:ubuntu" },
         { "/idle-monitor/muffin-get-idletime", test_muffin_get_idletime, "Unity:Unity7:ubuntu" },
         { "/idle-monitor/muffin-idle-watch-fires", test_muffin_idle_watch_fires, "Unity:Unity7:ubuntu" },
