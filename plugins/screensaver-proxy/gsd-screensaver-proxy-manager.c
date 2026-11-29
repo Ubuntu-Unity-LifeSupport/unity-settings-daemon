@@ -338,13 +338,14 @@ on_bus_gotten (GObject                    *source_object,
                                                                                 NULL,
                                                                                 NULL);
 
-        manager->priv->name_id = g_bus_own_name_on_connection (manager->priv->connection,
-                                                               GSD_SCREENSAVER_PROXY_DBUS_SERVICE,
-                                                               G_BUS_NAME_OWNER_FLAGS_NONE,
-                                                               NULL,
-                                                               NULL,
-                                                               NULL,
-                                                               NULL);
+        if (manager->priv->watch_ht != NULL)
+                manager->priv->name_id = g_bus_own_name_on_connection (manager->priv->connection,
+                                                                       GSD_SCREENSAVER_PROXY_DBUS_SERVICE,
+                                                                       G_BUS_NAME_OWNER_FLAGS_NONE,
+                                                                       NULL,
+                                                                       NULL,
+                                                                       NULL,
+                                                                       NULL);
 }
 
 static void
@@ -380,6 +381,14 @@ gsd_screensaver_proxy_manager_start (GsdScreensaverProxyManager *manager,
                                                           g_direct_equal,
                                                           NULL,
                                                           (GDestroyNotify) g_free);
+        if (manager->priv->connection != NULL && manager->priv->name_id == 0)
+                manager->priv->name_id = g_bus_own_name_on_connection (manager->priv->connection,
+                                                                       GSD_SCREENSAVER_PROXY_DBUS_SERVICE,
+                                                                       G_BUS_NAME_OWNER_FLAGS_NONE,
+                                                                       NULL,
+                                                                       NULL,
+                                                                       NULL,
+                                                                       NULL);
         gnome_settings_profile_end (NULL);
         return TRUE;
 }
@@ -388,6 +397,22 @@ void
 gsd_screensaver_proxy_manager_stop (GsdScreensaverProxyManager *manager)
 {
         g_debug ("Stopping screensaver_proxy manager");
+        if (manager->priv->name_id != 0) {
+                g_bus_unown_name (manager->priv->name_id);
+                manager->priv->name_id = 0;
+        }
+        if (manager->priv->session != NULL && manager->priv->cookie_ht != NULL) {
+                GHashTableIter iter;
+                gpointer cookie_ptr;
+
+                g_hash_table_iter_init (&iter, manager->priv->cookie_ht);
+                while (g_hash_table_iter_next (&iter, &cookie_ptr, NULL))
+                        g_dbus_proxy_call (G_DBUS_PROXY (manager->priv->session),
+                                           "Uninhibit",
+                                           g_variant_new ("(u)", GPOINTER_TO_UINT (cookie_ptr)),
+                                           G_DBUS_CALL_FLAGS_NONE,
+                                           -1, NULL, NULL, NULL);
+        }
         g_clear_object (&manager->priv->session);
         g_clear_object (&manager->priv->screensaver);
         g_clear_pointer (&manager->priv->watch_ht, g_hash_table_destroy);
