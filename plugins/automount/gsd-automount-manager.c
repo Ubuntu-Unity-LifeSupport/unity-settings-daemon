@@ -209,7 +209,7 @@ automount_all_volumes (GsdAutomountManager *manager)
 				continue;
 			}
 
-			if (!lock_state_allows_mount (manager)) {
+			if (!autorun_allowed (manager)) {
 				/* the lock state is not known yet, or the screen
 				 * is locked: mount it once it is known to be
 				 * unlocked */
@@ -297,7 +297,7 @@ check_volume_queue (GsdAutomountManager *manager)
 {
         GList *queue, *startup, *l;
 
-        if (!lock_state_allows_mount (manager))
+        if (!autorun_allowed (manager))
                 return;
 
         /* Take both lists before mounting anything: the old loop read
@@ -887,7 +887,11 @@ login_session_properties_changed (GDBusProxy          *proxy,
 
         v = g_variant_lookup_value (changed, "Active", G_VARIANT_TYPE_BOOLEAN);
         if (v != NULL) {
-                manager->priv->session_is_active = g_variant_get_boolean (v);
+                gboolean active = g_variant_get_boolean (v);
+
+                if (active && !manager->priv->session_is_active)
+                        drain = TRUE;
+                manager->priv->session_is_active = active;
                 g_variant_unref (v);
                 g_debug ("logind Active changed to %d", manager->priv->session_is_active);
                 if (!manager->priv->session_is_active)

@@ -467,6 +467,7 @@ test_startup_volume_waits_for_state (void)
 
         /* known unlocked: mounted once, as at start-up (no mount
          * operation, no autorun permission) */
+        manager->priv->session_is_active = TRUE;
         set_known_unlocked (manager);
         check_volume_queue (manager);
         run_pending ();
