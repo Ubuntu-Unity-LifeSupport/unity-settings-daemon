@@ -1,3 +1,12 @@
+unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity18) resolute; urgency=medium
+
+  * data/unity-settings-daemon.desktop: X-GNOME-HiddenUnderSystemd=true.
+    unity-settings-daemon runs as unity-settings-daemon.service; the key
+    lets cinnamon-session skip the autostart entry in the Unity session once
+    it leaves autostart to systemd (UNITY-20261017-001). No change on its own.
+
+ -- Ubuntu Unity Life Support <mihail.rozshko@gmail.com>  Wed, 02 Dec 2026 17:51:57 +0000
+
 unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity17) resolute; urgency=medium
 
   * automount: take the session's activity from logind's Active property
