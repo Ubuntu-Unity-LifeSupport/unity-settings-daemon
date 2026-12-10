@@ -264,6 +264,8 @@ reset_idle (void)
 
         XResetScreenSaver (display);
         XSync (display, False);
+        /* an alarm made right after the reset can wait for the X server's next wakeup (UNITY-20261210-001) */
+        spin (20);
 }
 
 /* (a) the Muffin name is owned and its object manager has /Core */
