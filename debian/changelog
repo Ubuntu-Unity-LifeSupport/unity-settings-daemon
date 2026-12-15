@@ -3,9 +3,11 @@ unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity19) resolute; urgenc
   * keyboard: do not activate ibus-daemon through the session bus. im-config
     already starts ibus-daemon with its panel for the Unity session; the
     activation started a second daemon without a panel whenever the plugin
-    got there first (UNITY-20261214-002).
+    got there first (UNITY-20261214-002). With im-config set to another
+    input method or to none, the settings daemon no longer starts ibus
+    either; choose im-config's ibus mode to use ibus input sources.
 
- -- Ubuntu Unity Life Support <mihail.rozshko@gmail.com>  Tue, 15 Dec 2026 17:49:53 +0000
+ -- Ubuntu Unity Life Support <mihail.rozshko@gmail.com>  Tue, 15 Dec 2026 20:21:26 +0000
 
 unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity18) resolute; urgency=medium
 
