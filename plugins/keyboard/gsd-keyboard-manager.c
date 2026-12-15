@@ -297,16 +297,6 @@ maybe_start_ibus (GsdKeyboardManager *manager)
                 g_signal_connect_swapped (manager->priv->ibus, "disconnected",
                                           G_CALLBACK (clear_ibus), manager);
         }
-        /* IBus doesn't export API in the session bus. The only thing
-         * we have there is a well known name which we can use as a
-         * sure-fire way to activate it. */
-        g_bus_unwatch_name (g_bus_watch_name (G_BUS_TYPE_SESSION,
-                                              IBUS_SERVICE_IBUS,
-                                              G_BUS_NAME_WATCHER_FLAGS_AUTO_START,
-                                              NULL,
-                                              NULL,
-                                              NULL,
-                                              NULL));
 }
 
 static void
