@@ -364,10 +364,10 @@ engine_get_warning_csr (GsdPowerManager *manager, UpDevice *device)
         /* get device properties */
         g_object_get (device, "percentage", &percentage, NULL);
 
-        if (percentage < 26.0f)
-                return WARNING_LOW;
-        else if (percentage < 13.0f)
+        if (percentage < 13.0f)
                 return WARNING_CRITICAL;
+        else if (percentage < 26.0f)
+                return WARNING_LOW;
         return WARNING_NONE;
 }
 

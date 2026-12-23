@@ -1,8 +1,9 @@
 /* -*- Mode: C; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 8 -*-
  *
- * Tests of the power manager's stop(). The manager's source is included so
- * that its state can be set and checked; start() is not used, it needs
- * RandR, XTEST, UPower and the plugin's settings.
+ * Tests of the power manager's stop() and of its battery warning levels. The
+ * manager's source is included so that its state can be set and checked;
+ * start() is not used, it needs RandR, XTEST, UPower and the plugin's
+ * settings.
  *
  * Runs under xvfb-run (debian/rules): stop() reaches the core idle monitor.
  *
@@ -68,12 +69,52 @@ test_stop_disconnects_logind (void)
         g_object_unref (bus);
 }
 
+/* a wireless mouse or keyboard: low below 26 %, critical below 13 % */
+static void
+test_warning_mouse_keyboard (void)
+{
+        const UpDeviceKind kinds[] = { UP_DEVICE_KIND_MOUSE, UP_DEVICE_KIND_KEYBOARD };
+        const struct { gdouble percentage; GsdPowerManagerWarning warning; } levels[] = {
+                { 30.0, WARNING_NONE },
+                { 26.0, WARNING_NONE },
+                { 25.9, WARNING_LOW },
+                { 13.0, WARNING_LOW },
+                { 12.9, WARNING_CRITICAL },
+                {  5.0, WARNING_CRITICAL },
+        };
+        GsdPowerManager *manager = g_object_new (GSD_TYPE_POWER_MANAGER, NULL);
+        UpDevice *device = up_device_new ();
+        guint k, l;
+
+        for (k = 0; k < G_N_ELEMENTS (kinds); k++) {
+                for (l = 0; l < G_N_ELEMENTS (levels); l++) {
+                        g_object_set (device,
+                                      "kind", kinds[k],
+                                      "state", UP_DEVICE_STATE_UNKNOWN,
+                                      "percentage", levels[l].percentage,
+                                      NULL);
+                        g_assert_cmpint (engine_get_warning (manager, device), ==, levels[l].warning);
+                }
+
+                /* no level to warn about: only that it discharges */
+                g_object_set (device, "state", UP_DEVICE_STATE_DISCHARGING, "percentage", 30.0, NULL);
+                g_assert_cmpint (engine_get_warning (manager, device), ==, WARNING_DISCHARGING);
+                /* no warning while it charges */
+                g_object_set (device, "state", UP_DEVICE_STATE_CHARGING, "percentage", 5.0, NULL);
+                g_assert_cmpint (engine_get_warning (manager, device), ==, WARNING_NONE);
+        }
+
+        g_object_unref (device);
+        g_object_unref (manager);
+}
+
 int
 main (int argc, char **argv)
 {
         gtk_test_init (&argc, &argv, NULL);
 
         g_test_add_func ("/power/stop-disconnects-logind", test_stop_disconnects_logind);
+        g_test_add_func ("/power/warning-mouse-keyboard", test_warning_mouse_keyboard);
 
         return g_test_run ();
 }
