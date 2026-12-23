@@ -46,6 +46,26 @@ libgvc_la_LIBADD = 	\
 	$(GVC_LIBS)	\
 	$(NULL)
 
+check_PROGRAMS = test-gvc-ports
+
+# gvc-mixer-control.c is included by the test
+test_gvc_ports_SOURCES =			\
+	test-gvc-ports.c			\
+	gvc-mixer-card.c			\
+	gvc-mixer-stream.c			\
+	gvc-channel-map.c			\
+	gvc-mixer-ui-device.c			\
+	gvc-mixer-sink.c			\
+	gvc-mixer-source.c			\
+	gvc-mixer-sink-input.c			\
+	gvc-mixer-source-output.c		\
+	gvc-mixer-event-role.c
+
+test_gvc_ports_CPPFLAGS = $(libgvc_la_CPPFLAGS)
+test_gvc_ports_LDADD = $(GVC_LIBS) $(SETTINGS_DAEMON_LIBS)
+
+TESTS = $(check_PROGRAMS)
+
 if HAVE_INTROSPECTION
 include $(INTROSPECTION_MAKEFILE)
 

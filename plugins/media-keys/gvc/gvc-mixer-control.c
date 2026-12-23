@@ -254,9 +254,10 @@ gvc_mixer_control_lookup_device_from_stream (GvcMixerControl *control,
                         const GvcMixerStreamPort *port;
                         port = gvc_mixer_stream_get_port (stream);
 
-                        if (stream_id == gvc_mixer_stream_get_id (stream) &&
+                        if (port != NULL &&
+                            stream_id == gvc_mixer_stream_get_id (stream) &&
                             g_strcmp0 (gvc_mixer_ui_device_get_port (device),
-                                       port ? port->port : NULL) == 0) {
+                                       port->port) == 0) {
                                 g_debug ("lookup-device-from-stream found device: device description '%s', device port = '%s', device stream id %i AND stream port = '%s' stream id '%u' and stream description '%s'",
                                          gvc_mixer_ui_device_get_description (device),
                                          gvc_mixer_ui_device_get_port (device),
@@ -917,14 +918,16 @@ on_default_source_port_notify (GObject        *object,
         input = gvc_mixer_control_lookup_device_from_stream (control,
                                                              GVC_MIXER_STREAM (object));
 
-        g_debug ("on_default_source_port_notify - moved to port '%s' which SHOULD ?? correspond to output '%s'",
-                 port,
-                 gvc_mixer_ui_device_get_description (input));
+        if (input != NULL) {
+                g_debug ("on_default_source_port_notify - moved to port '%s' which SHOULD ?? correspond to output '%s'",
+                         port,
+                         gvc_mixer_ui_device_get_description (input));
 
-        g_signal_emit (G_OBJECT (control),
-                       signals[ACTIVE_INPUT_UPDATE],
-                       0,
-                       gvc_mixer_ui_device_get_id (input));
+                g_signal_emit (G_OBJECT (control),
+                               signals[ACTIVE_INPUT_UPDATE],
+                               0,
+                               gvc_mixer_ui_device_get_id (input));
+        }
 
         g_free (port);
 }

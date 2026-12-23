@@ -1469,7 +1469,7 @@ update_dialog (GsdMediaKeysManager *manager,
              g_strcmp0 (port->port, "analog-output") != 0)) {
                 device = gvc_mixer_control_lookup_device_from_stream (manager->priv->volume, stream);
                 show_osd (manager, icon,
-                          gvc_mixer_ui_device_get_description (device), vol);
+                          device != NULL ? gvc_mixer_ui_device_get_description (device) : NULL, vol);
         } else {
                 show_osd (manager, icon, NULL, vol);
         }
