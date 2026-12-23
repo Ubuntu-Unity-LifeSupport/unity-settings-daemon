@@ -172,8 +172,10 @@ static const int RETRY_TIMEOUT = 5;
 /* Wait before timing out */
 static const int MAPPING_TIMEOUT = 3;
 
+static const char *xinput_command = "/usr/bin/xinput";
+
 static GsdRROutput * input_info_find_size_match (GsdXrandrManager *manager, GsdRRScreen *rr_screen);
-static int map_touch_to_output (GsdXrandrManager *manager, GsdRROutputInfo *output);
+static int map_touch_to_output (GsdXrandrManager *manager, const char *name, gboolean active);
 static gboolean do_touchscreen_mapping (GsdXrandrManager *manager);
 
 static void
@@ -2219,11 +2221,12 @@ cb_mapping_child_kill (gpointer data)
 
         /* Mark as killed */
         mapping_data->mapping_killed = TRUE;
+        mapping_data->mapping_kill_id = 0;
 
         g_debug ("Kill status %d...", kill_status);
 
         if (kill_status != 0)
-                g_error ("Failed to kill mapping process: %s", strerror (errno));
+                g_warning ("Failed to kill mapping process: %s", strerror (errno));
 
 out:
         return G_SOURCE_REMOVE;
@@ -2260,27 +2263,26 @@ cb_mapping_child_watch (GPid  pid,
 }
 
 static int
-map_touch_to_output (GsdXrandrManager *manager, GsdRROutputInfo *output)
+map_touch_to_output (GsdXrandrManager *manager, const char *name, gboolean active)
 {
         TouchMappingPrivate *mapping_data = NULL;
         gchar *command_str = NULL;
-        GError **error = NULL;
+        GError *error = NULL;
         gboolean success = FALSE;
         gchar **command = NULL;
 
         GsdXrandrManagerPrivate *priv = manager->priv;
-        gchar *name = gsd_rr_output_info_get_name (output);
 
         if (!name) {
                 g_debug ("Failure to map screen with missing name");
                 goto out;
         }
 
-        if (gsd_rr_output_info_is_active (output)) {
+        if (active) {
                 g_debug ("Mapping touchscreen %d onto output %s",
                          priv->main_touchscreen_id, name);
 
-                command_str = g_strdup_printf ("/usr/bin/xinput --map-to-output %d %s",
+                command_str = g_strdup_printf ("%s --map-to-output %d %s", xinput_command,
                                                priv->main_touchscreen_id, name);
 
                 if (!command_str)
@@ -2308,7 +2310,7 @@ map_touch_to_output (GsdXrandrManager *manager, GsdRROutputInfo *output)
                                          NULL,
                                          NULL,
                                          &(mapping_data->mapping_pid),
-                                         error);
+                                         &error);
                 g_strfreev (command);
 
                 if (success) {
@@ -2329,10 +2331,8 @@ map_touch_to_output (GsdXrandrManager *manager, GsdRROutputInfo *output)
                         g_debug ("Retry id: %d", mapping_data->mapping_retry_id);
                 }
                 else {
-                        g_error ("Touchscreen mapping failed");
-                        if (error != NULL)
-                                g_error ("%s", (*error)->message);
-                        g_clear_error (error);
+                        g_warning ("Touchscreen mapping failed: %s", error->message);
+                        g_clear_error (&error);
 
                         /* Free mapping data */
                         g_slice_free(TouchMappingPrivate, mapping_data);
@@ -2358,6 +2358,9 @@ do_touchscreen_mapping (GsdXrandrManager *manager)
         GsdRRConfig *current;
         GsdRROutputInfo *laptop_output;
 
+        if (!priv->running)
+                return G_SOURCE_REMOVE;
+
         if (!supports_xinput_devices ())
                 return FALSE;
 
@@ -2372,7 +2375,9 @@ do_touchscreen_mapping (GsdXrandrManager *manager)
         if (priv->main_touchscreen_id != -1) {
                 /* Set initial mapping */
                 g_debug ("Setting initial touchscreen mapping");
-                map_touch_to_output (manager, laptop_output);
+                map_touch_to_output (manager,
+                                     gsd_rr_output_info_get_name (laptop_output),
+                                     gsd_rr_output_info_is_active (laptop_output));
         }
         else {
                 g_debug ("No main touchscreen detected");

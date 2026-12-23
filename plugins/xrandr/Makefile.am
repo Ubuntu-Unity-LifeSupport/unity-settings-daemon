@@ -59,7 +59,7 @@ usd_test_xrandr_LDADD =						\
 	$(SETTINGS_PLUGIN_LIBS)			\
 	$(XRANDR_LIBS)
 
-check_PROGRAMS = test-xrandr-dbus
+check_PROGRAMS = test-xrandr-dbus test-xrandr-touch
 
 test_xrandr_dbus_SOURCES =		\
 	test-xrandr-dbus.c		\
@@ -68,6 +68,14 @@ test_xrandr_dbus_SOURCES =		\
 test_xrandr_dbus_CPPFLAGS = $(libxrandr_la_CPPFLAGS)
 test_xrandr_dbus_CFLAGS = $(libxrandr_la_CFLAGS)
 test_xrandr_dbus_LDADD = $(libxrandr_la_LIBADD)
+
+test_xrandr_touch_SOURCES =		\
+	test-xrandr-touch.c		\
+	gsd-xrandr-manager.h
+
+test_xrandr_touch_CPPFLAGS = $(libxrandr_la_CPPFLAGS)
+test_xrandr_touch_CFLAGS = $(libxrandr_la_CFLAGS)
+test_xrandr_touch_LDADD = $(libxrandr_la_LIBADD)
 
 AM_TESTS_ENVIRONMENT = \
 	GSETTINGS_BACKEND=memory; export GSETTINGS_BACKEND; \
