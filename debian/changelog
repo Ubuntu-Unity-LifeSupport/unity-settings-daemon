@@ -1,3 +1,29 @@
+unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity20) resolute; urgency=medium
+
+  * xrandr: the daemon no longer aborts when a touchscreen cannot be mapped
+    to the laptop panel, for example when xinput is not installed; it logs
+    a warning with the reason (LP: #2178576). A kill of the mapping
+    program that fails is a warning as well, and a retry that fires after
+    the plugin was stopped is dropped; it would have crashed (both found by
+    reading).
+  * d/control: Recommends xinput, which the touchscreen mapping runs.
+    Without it there is no mapping.
+  * media-keys: the daemon no longer aborts when the active port of a sound
+    stream is not in its port list, as with a Bluetooth headset that
+    changes its profile under PipeWire. Fix by Stéphane Colin, merge
+    request 4 of gitlab.com/ubuntu-unity/unity/unity-settings-daemon,
+    taken unchanged; the assertion's removal is libgnome-volume-control
+    806b8e2 (LP: #2175446).
+  * media-keys: such a stream matches no device, and the volume bubble and
+    the default source handle a stream without a device.
+  * power: a wireless mouse or keyboard below 13 % gets the "very low"
+    warning; it never did, because "below 26 %" was tested first
+    (LP: #2091245).
+  * New tests in make check: test-xrandr-touch, test-gvc-ports, and the
+    battery levels in test-power-stop.
+
+ -- Ubuntu Unity Life Support <mihail.rozshko@gmail.com>  Wed, 23 Dec 2026 19:50:06 +0000
+
 unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity19) resolute; urgency=medium
 
   * keyboard: do not activate ibus-daemon through the session bus. im-config

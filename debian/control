@@ -65,7 +65,8 @@ Depends: ${shlibs:Depends},
          unity-settings-daemon-schemas (>= ${source:Version}),
 Recommends: ibus (>= 1.5.0),
             pulseaudio,
-            systemd-services
+            systemd-services,
+            xinput
 Pre-Depends: ${misc:Pre-Depends}
 Breaks: rhythmbox (<< 0.11.5),
         banshee (<< 0.13.2+dfsg-7),
