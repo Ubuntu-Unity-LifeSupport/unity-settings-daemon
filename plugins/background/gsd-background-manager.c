@@ -57,6 +57,7 @@ struct GsdBackgroundManagerPrivate
 
         GDBusProxy  *proxy;
         guint        proxy_signal_id;
+        GCancellable *cancellable;
 };
 
 static void     gsd_background_manager_class_init  (GsdBackgroundManagerClass *klass);
@@ -317,6 +318,17 @@ disconnect_session_manager_listener (GsdBackgroundManager *manager)
 }
 
 static void
+on_session_running (GsdBackgroundManager *manager)
+{
+        /* Told twice: by the signal and by the answer */
+        if (manager->priv->proxy_signal_id == 0)
+                return;
+
+        disconnect_session_manager_listener (manager);
+        setup_bg_and_draw_background (manager);
+}
+
+static void
 on_session_manager_signal (GDBusProxy   *proxy,
                            const gchar  *sender_name,
                            const gchar  *signal_name,
@@ -325,10 +337,33 @@ on_session_manager_signal (GDBusProxy   *proxy,
 {
         GsdBackgroundManager *manager = GSD_BACKGROUND_MANAGER (user_data);
 
-        if (g_strcmp0 (signal_name, "SessionRunning") == 0) {
-                setup_bg_and_draw_background (manager);
-                disconnect_session_manager_listener (manager);
+        if (g_strcmp0 (signal_name, "SessionRunning") == 0)
+                on_session_running (manager);
+}
+
+static void
+is_session_running_cb (GObject      *object,
+                       GAsyncResult *result,
+                       gpointer      user_data)
+{
+        GVariant *reply;
+        GError   *error = NULL;
+        gboolean  running = FALSE;
+
+        reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (object), result, &error);
+        if (reply == NULL) {
+                /* The manager may be gone if it was cancelled */
+                if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+                        g_warning ("Could not ask whether the session is running: %s", error->message);
+                g_error_free (error);
+                return;
         }
+
+        g_variant_get (reply, "(b)", &running);
+        g_variant_unref (reply);
+
+        if (running)
+                on_session_running (GSD_BACKGROUND_MANAGER (user_data));
 }
 
 static void
@@ -341,6 +376,18 @@ draw_background_after_session_loads (GsdBackgroundManager *manager)
                                                            "g-signal",
                                                            G_CALLBACK (on_session_manager_signal),
                                                            manager);
+
+        /* The signal comes only once, and it may have come already: nothing
+         * makes the session manager wait for us */
+        manager->priv->cancellable = g_cancellable_new ();
+        g_dbus_proxy_call (manager->priv->proxy,
+                           "IsSessionRunning",
+                           NULL,
+                           G_DBUS_CALL_FLAGS_NONE,
+                           -1,
+                           manager->priv->cancellable,
+                           is_session_running_cb,
+                           manager);
 }
 
 
@@ -535,6 +582,11 @@ gsd_background_manager_stop (GsdBackgroundManager *manager)
         g_debug ("Stopping background manager");
 
         disconnect_screen_signals (manager);
+
+        if (manager->priv->cancellable) {
+                g_cancellable_cancel (manager->priv->cancellable);
+                g_clear_object (&manager->priv->cancellable);
+        }
 
         if (manager->priv->proxy) {
                 disconnect_session_manager_listener (manager);
