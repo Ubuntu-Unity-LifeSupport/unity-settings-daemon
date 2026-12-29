@@ -1,3 +1,13 @@
+unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity21) resolute; urgency=medium
+
+  * background: ask the session manager whether the session is running, in
+    addition to waiting for its signal. The signal is sent only once and can
+    come before this daemon listens for it; then the wallpaper was never
+    drawn and the desktop stayed black. Seen when the user had an ssh
+    session open at the login (UNITY-20261229-001).
+
+ -- Ubuntu Unity Life Support <mihail.rozshko@gmail.com>  Tue, 29 Dec 2026 09:29:06 +0000
+
 unity-settings-daemon (15.04.1+21.10.20220802-0ubuntu7+unity20) resolute; urgency=medium
 
   * xrandr: the daemon no longer aborts when a touchscreen cannot be mapped
